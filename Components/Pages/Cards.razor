@@ -1,0 +1,285 @@
+﻿@using Microsoft.AspNetCore.Components.Web
+@using System.IO
+@page "/"
+@page "/cards"
+
+@inject CardManagerService PrimaryService
+@inject HttpClient Http
+@inject InventoryService Inventory
+@rendermode InteractiveServer
+
+<h3>All Cards</h3>
+
+@if (isLoadingCards)
+{
+    <p>Loading cards...</p>
+}
+else
+{
+    <input type="text"
+           class="search-box"
+           placeholder="Search cards (e.g. Elsa, Action, Ruby)..."
+           @oninput="UpdateSearch" />
+
+    @if (FilteredCards.Any())
+    {
+        <div class="cards-scroll">
+            <div class="card-grid">
+                @foreach (var card in FilteredCards)
+                {
+                    <div class="card-item">
+                        <div class="card-click-area" @onclick="() => OpenModal(card)">
+                            <img src="@GetImageSource(card)" alt="@card.Name" />
+
+                            <div class="card-name">@card.Name</div>
+
+                            <div class="card-set" style="font-size: 0.8rem; color: #666; font-style: italic;">
+                                @card.Set?.Name (@card.Set?.Code)
+                            </div>
+
+                            <div class="card-type">
+                                @(card.Type != null ? string.Join(", ", card.Type) : "Unknown Type")
+                            </div>
+
+                            <div class="card-cost">Cost: @card.Cost</div>
+                        </div>
+
+                        <div class="card-footer">
+                            <div class="inventory-controls">
+                                <button class="big-btn" @onclick="() => AddNormal(card)">+</button>
+                                <button class="big-btn" @onclick="() => RemoveNormal(card)">–</button>
+                            </div>
+
+                            <div class="inventory-counts">
+                                N: @(Inventory.Get(card.Id)?.Count ?? 0)
+                                F: @(Inventory.Get(card.Id)?.FoilCount ?? 0)
+                            </div>
+
+                            <div class="card-price">
+                                @if (card.Prices?.Usd != null)
+                                {
+                                    <span>$@card.Prices.Usd</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">No price</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(searchText) && !FilteredCards.Any())
+    {
+        <p>No matching cards found.</p>
+    }
+}
+
+@if (showModal && selectedCard != null)
+{
+    <div class="modal-backdrop" @ref="modalReference" tabindex="-1" @onkeydown="HandleKeyDown" @onclick="CloseModal">
+
+        <div class="wide-modal-content @(IsLocation(selectedCard) ? "location-mode" : "")"
+             @onclick:stopPropagation="true">
+
+            <div class="modal-side-panel left">
+                <h1 class="card-title">@selectedCard.Name</h1>
+                <div class="rarity-block">
+                    <div class="rarity-text">@selectedCard.Rarity</div>
+                </div>
+
+                <div class="divider"></div>
+
+                @if (!string.IsNullOrEmpty(selectedCard.Flavor_Text))
+                {
+                    <p class="flavor-text">"@selectedCard.Flavor_Text"</p>
+                }
+
+                <div class="artist-tag">
+                    <small>ILLUSTRATED BY</small><br />
+                    <strong>@(selectedCard.Illustrators?.FirstOrDefault() ?? "Unknown")</strong>
+                </div>
+            </div>
+
+            <div class="modal-image-container">
+                <img src="@GetImageSource(selectedCard)" alt="@selectedCard.Name" class="main-modal-image" />
+            </div>
+
+            <div class="modal-side-panel right">
+                <div class="technical-specs">
+                    <h3>Technical Specs</h3>
+                    <div class="divider"></div>
+
+                    <div class="data-grid">
+                        <div class="data-item"><span>Cost:</span> <strong>@selectedCard.Cost</strong></div>
+                        <div class="data-item"><span>Type:</span> <strong>@(string.Join(", ", selectedCard.Type ?? new List<string>()))</strong></div>
+                        <div class="data-item"><span>Set:</span> <strong>@selectedCard.Set?.Name</strong></div>
+                    </div>
+                </div>
+
+                <div class="inventory-management">
+                    <h4>Inventory Management</h4>
+
+                    <div class="mgmt-row">
+                        <span class="label">Normal</span>
+                        <div class="mgmt-controls">
+                            <button class="big-btn" @onclick="() => AddNormal(selectedCard)">+</button>
+                            <span class="count-display">@(Inventory.Get(selectedCard.Id)?.Count ?? 0)</span>
+                            <button class="big-btn" @onclick="() => RemoveNormal(selectedCard)">–</button>
+                        </div>
+                    </div>
+
+                    <div class="mgmt-row">
+                        <span class="label">Foil</span>
+                        <div class="mgmt-controls">
+                            <button class="big-btn" @onclick="() => AddFoil(selectedCard)">+</button>
+                            <span class="count-display foil-text">@(Inventory.Get(selectedCard.Id)?.FoilCount ?? 0)</span>
+                            <button class="big-btn" @onclick="() => RemoveFoil(selectedCard)">–</button>
+                        </div>
+                    </div>
+                </div>
+
+                <button class="modal-close-btn" @onclick="CloseModal">Done</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    List<Card> cards = new();
+    List<Card> FilteredCards = new();
+    Card? selectedCard;
+    bool showModal = false;
+    string searchText = "";
+    bool isLoadingCards = true;
+    private bool isSuperZoomed = false;
+    private ElementReference modalReference;
+
+    bool IsLocation(Card c) =>
+    c?.Type?.Any(t => t.Equals("Location", StringComparison.OrdinalIgnoreCase)) == true;
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            CloseModal();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Inventory.LoadAsync();
+        cards = await PrimaryService.LoadLocalAsync();
+        isLoadingCards = false;
+
+    }
+
+    async Task OpenModal(Card card)
+    {
+        selectedCard = card;
+        showModal = true;
+
+        await Task.Delay(10);
+        if (modalReference.Context != null)
+        {
+            await modalReference.FocusAsync();
+        }
+    }
+
+    void CloseModal()
+    {
+        showModal = false;
+        selectedCard = null;
+        isSuperZoomed = false; // Reset zoom when closing modal
+    }
+
+    string GetImageSource(Card card)
+    {
+        var fileName = $"{card.Id}.avif";
+        var browserPath = $"/images/cards/{fileName}";
+        var physicalPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "cards", fileName);
+
+        // 1. Check local storage first
+        if (File.Exists(physicalPath))
+        {
+            return browserPath;
+        }
+
+        // 2. Fallback to API URLs
+        if (card.Image_Uris?.Digital != null)
+        {
+            return card.Image_Uris.Digital.Large ?? card.Image_Uris.Digital.Normal;
+        }
+
+        // 3. Last resort: placeholder directly in wwwroot
+        return "/placeholder.png";
+    }
+
+    private void UpdateSearch(ChangeEventArgs e)
+    {
+        var newVal = e.Value?.ToString() ?? "";
+        searchText = newVal;
+
+        if (string.IsNullOrWhiteSpace(newVal))
+        {
+            FilteredCards = new List<Card>();
+            StateHasChanged();
+            return;
+        }
+
+        // Run search in background to keep UI responsive
+        Task.Run(() =>
+        {
+            var results = cards
+                .Where(c =>
+                    (c.Name?.Contains(newVal, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (c.Version?.Contains(newVal, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (c.Type != null && c.Type.Any(t => t.Contains(newVal, StringComparison.OrdinalIgnoreCase))) ||
+                    (c.Ink?.Contains(newVal, StringComparison.OrdinalIgnoreCase) ?? false)
+                )
+                .OrderByDescending(c =>
+                {
+                    var record = Inventory.Get(c.Id);
+                    return (record?.Count ?? 0) + (record?.FoilCount ?? 0) > 0;
+                })
+                .ThenBy(c => c.Name)
+                .Take(40)
+                .ToList();
+
+            InvokeAsync(() =>
+            {
+                FilteredCards = results;
+                StateHasChanged();
+            });
+        });
+    }
+
+    // Inventory Helpers (Mapping to card.Id instead of old CardKey)
+    // Inventory Helpers (Now including price snapshotting)
+    void AddNormal(Card card)
+    {
+        Inventory.AdjustCount(card.Id, 1, 0, card);
+        _ = Inventory.SaveAsync();
+    }
+
+    void RemoveNormal(Card card)
+    {
+        Inventory.AdjustCount(card.Id, -1, 0);
+        _ = Inventory.SaveAsync();
+    }
+
+    void AddFoil(Card card)
+    {
+        Inventory.AdjustCount(card.Id, 0, 1, card);
+        _ = Inventory.SaveAsync();
+    }
+
+    void RemoveFoil(Card card)
+    {
+        Inventory.AdjustCount(card.Id, 0, -1);
+        _ = Inventory.SaveAsync();
+    }
+}

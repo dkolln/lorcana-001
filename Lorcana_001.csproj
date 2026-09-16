@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="wwwroot\custom-images\**" />
+    <Compile Remove="wwwroot\lorcast-images\**" />
+    <Content Remove="wwwroot\custom-images\**" />
+    <Content Remove="wwwroot\lorcast-images\**" />
+    <EmbeddedResource Remove="wwwroot\custom-images\**" />
+    <EmbeddedResource Remove="wwwroot\lorcast-images\**" />
+    <None Remove="wwwroot\custom-images\**" />
+    <None Remove="wwwroot\lorcast-images\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="wwwroot\images\cards\" />
+  </ItemGroup>
+
+</Project>

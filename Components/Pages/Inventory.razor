@@ -1,0 +1,106 @@
+﻿@page "/inventory"
+@rendermode InteractiveServer
+
+@inject InventoryService LiveInventory
+@inject CardManagerService CardService
+
+<h3>Your Inventory</h3>
+
+<input type="text" class="search-box" placeholder="Search your inventory..." @oninput="UpdateSearch" />
+
+@if (filteredInventory == null)
+{
+    <p>Loading...</p>
+}
+else if (!filteredInventory.Any())
+{
+    <p>You have no cards in your inventory.</p>
+}
+else
+{
+    <div class="inventory-scroll">
+        <div class="inventory-grid">
+            @foreach (var entry in filteredInventory)
+            {
+                <div class="inventory-card">
+                    <img src="@entry.Card.Image_Uris?.Digital?.Small" width="120" />
+
+                    <h4>@entry.Card.Name</h4>
+
+                    @if (!string.IsNullOrEmpty(entry.Card.Version))
+                    {
+                        <p><strong>Version:</strong> @entry.Card.Version</p>
+                    }
+
+                    <p><strong>Set:</strong> @entry.Card.Set?.Name</p>
+                    <p><strong>Number:</strong> @entry.Card.Collector_Number</p>
+
+                    <p><strong>Owned:</strong> @entry.Count normal, @entry.FoilCount foil</p>
+
+                    @if (entry.Card.Prices != null)
+                    {
+                        <p><strong>Price:</strong> $@entry.Card.Prices?.Usd</p>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    record InventoryDisplay(Card Card, int Count, int FoilCount);
+
+    List<InventoryDisplay> ownedCards;
+    List<InventoryDisplay> filteredInventory = new();
+    string searchText = "";
+
+    protected override void OnInitialized()
+    {
+        ownedCards = LiveInventory.Items
+            .Select(kvp =>
+            {
+                var cardId = kvp.Key;
+                var inv = kvp.Value;
+
+                var card = CardService.AllCards.FirstOrDefault(c => c.Id == cardId);
+                if (card == null)
+                    return null;
+
+                return new InventoryDisplay(card, inv.Count, inv.FoilCount);
+            })
+            .Where(x => x != null)
+            .Where(y => y.Count > 0 || y.FoilCount > 0)
+            .OrderBy(x => x.Card.Name)
+            .ToList();
+
+        // 🔥 This ensures the page loads with ALL inventory visible
+        filteredInventory = ownedCards;
+    }
+
+
+    private void UpdateSearch(ChangeEventArgs e)
+    {
+        searchText = e.Value?.ToString() ?? "";
+
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            filteredInventory = ownedCards;
+            StateHasChanged();
+            return;
+        }
+
+        var term = searchText.Trim();
+
+        filteredInventory = ownedCards
+            .Where(x =>
+                (x.Card.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (x.Card.Version?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (x.Card.Set?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (x.Card.Type != null && x.Card.Type.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            )
+            .OrderBy(x => x.Card.Name)
+            .ToList();
+
+        StateHasChanged();
+    }
+}

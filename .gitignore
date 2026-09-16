@@ -1,0 +1,28 @@
+## .NET
+bin/
+obj/
+
+## Visual Studio
+.vs/
+*.user
+*.suo
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Downloaded/cached card images (regenerated at runtime from Lorcast)
+wwwroot/images/cards/
+
+## Regenerable API caches and backups
+wwwroot/data/lorcastapi.json
+wwwroot/data/metadata.json
+wwwroot/data/migration_merged.json
+wwwroot/data/*.bak
+
+## User inventory data (local app state, not source)
+wwwroot/data/inventory.json

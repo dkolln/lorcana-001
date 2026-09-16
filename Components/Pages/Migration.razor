@@ -1,0 +1,257 @@
+﻿@page "/migration"
+@rendermode InteractiveServer
+
+@inject MigrationService Migrator
+@inject CardManagerService NewCardService
+@inject InventoryService LiveInventory
+@inject MigrationAutomationService AutoService
+
+<div class="migration-layout">
+
+    <!-- LEFT SIDE: Legacy Items -->
+    <div class="legacy-panel">
+
+        <div class="legacy-header">
+            <button class="btn-auto" @onclick="RunAutoMatch">Auto‑Match</button>
+            <h4>Old Data (.bak)</h4>
+        </div>
+
+
+
+
+        <div class="list-container">
+            @if (legacyItems == null)
+            {
+                <p>Loading...</p>
+            }
+            else
+            {
+                @foreach (var item in legacyItems)
+                {
+                    <div class="legacy-row @(selectedItem == item ? "active" : "")"
+                         @onclick="() => SelectItem(item)">
+                        @(item.Metadata?.Name ?? "Unknown")
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
+    <!-- RIGHT SIDE: Matches -->
+    <div class="match-panel">
+        <h4>Match & Transfer</h4>
+
+        @if (showAlreadyOwnedWarning)
+        {
+            <div class="modal-overlay">
+                <div class="modal">
+                    <h3>Already in Inventory</h3>
+                    <p>
+                        You already own this card in your live inventory.<br />
+                        Are you sure you want to add more copies?
+                    </p>
+
+                    <button class="confirm" @onclick="ForceTransfer">Yes, Add Anyway</button>
+                    <button class="cancel" @onclick="() => showAlreadyOwnedWarning = false">Cancel</button>
+                </div>
+            </div>
+        }
+
+        @if (selectedItem != null)
+        {
+            <p>Matching: <strong>@(selectedItem.Metadata?.Name ?? "Unknown")</strong></p>
+
+            @if (suggestions != null)
+            {
+                @foreach (var match in suggestions)
+                {
+                    <div class="match-card">
+                        <div class="match-card-left">
+                            <img src="@match.Image_Uris?.Digital?.Normal" width="200" />
+                        </div>
+
+                        <div class="match-card-right">
+                            <h3>@match.Name</h3>
+
+                            @if (!string.IsNullOrEmpty(match.Version))
+                            {
+                                <p><strong>Version:</strong> @match.Version</p>
+                            }
+
+                            <p><strong>Set:</strong> @match.Set?.Name</p>
+                            <p><strong>Number:</strong> @match.Collector_Number</p>
+                            <p><strong>Rarity:</strong> @match.Rarity</p>
+
+                            <hr />
+
+                            <p><strong>Cost:</strong> @match.Cost</p>
+
+                            @if (!string.IsNullOrEmpty(match.Ink))
+                            {
+                                <p><strong>Ink:</strong> @match.Ink</p>
+                            }
+
+                            @if (match.Inks != null && match.Inks.Any())
+                            {
+                                <p><strong>Inks:</strong> @string.Join(", ", match.Inks)</p>
+                            }
+
+                            <p><strong>Inkwell:</strong> @(match.Inkwell ? "Yes" : "No")</p>
+
+                            @if (match.Type != null && match.Type.Any())
+                            {
+                                <p><strong>Type:</strong> @string.Join(", ", match.Type)</p>
+                            }
+
+                            @if (match.Classifications != null && match.Classifications.Any())
+                            {
+                                <p><strong>Class:</strong> @string.Join(", ", match.Classifications)</p>
+                            }
+
+                            @if (match.Strength != null)
+                            {
+                                <p><strong>Strength:</strong> @match.Strength</p>
+                            }
+
+                            @if (match.Willpower != null)
+                            {
+                                <p><strong>Willpower:</strong> @match.Willpower</p>
+                            }
+
+                            @if (match.Lore != null)
+                            {
+                                <p><strong>Lore:</strong> @match.Lore</p>
+                            }
+
+                            @if (match.Move_Cost != null)
+                            {
+                                <p><strong>Move Cost:</strong> @match.Move_Cost</p>
+                            }
+
+                            @if (match.Keywords != null && match.Keywords.Any())
+                            {
+                                <p><strong>Keywords:</strong> @string.Join(", ", match.Keywords)</p>
+                            }
+
+                            @if (!string.IsNullOrEmpty(match.Text))
+                            {
+                                <p><strong>Rules:</strong><br />@match.Text</p>
+                            }
+
+                            <button class="btn-transfer" @onclick="() => ConfirmTransfer(match)">Transfer</button>
+                        </div>
+                    </div>
+                }
+            }
+        }
+    </div>
+
+</div>
+
+
+@code {
+    List<LegacyMigrationItem> legacyItems;
+    LegacyMigrationItem selectedItem;
+    List<Card> suggestions = new();
+
+    bool showAlreadyOwnedWarning = false;
+    Card pendingTransferCard;
+
+    List<LegacyInventoryItem> legacyInventory;
+    List<LegacyApiCard> legacyApi;
+    List<LegacyMigrationItem> mergedLedger;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load legacy + merged
+        (legacyInventory, legacyApi) = await Migrator.LoadLegacyAsync();
+        mergedLedger = await Migrator.LoadMergedAsync();
+
+        // Compute unmigrated items
+        legacyItems = Migrator.GetUnmigratedItems(legacyInventory, legacyApi, mergedLedger)
+            .OrderBy(x => x.Metadata.Name)
+            .ToList();
+    }
+
+    async Task RunAutoMatch()
+    {
+        await AutoService.AutoMatchAsync(legacyItems);
+
+        // Items disappear from the UI as they are removed from legacyItems
+        StateHasChanged();
+    }
+
+    async Task SelectItem(LegacyMigrationItem item)
+    {
+        selectedItem = item;
+
+        var full = item.Metadata?.Name ?? "";
+        var parts = full.Split(" - ", 2, StringSplitOptions.TrimEntries);
+
+        var oldName = parts.Length > 0 ? parts[0] : "";
+        var oldVersion = parts.Length > 1 ? parts[1] : "";
+
+        suggestions = NewCardService.AllCards
+            .Where(c =>
+                c.Name?.Contains(oldName, StringComparison.OrdinalIgnoreCase) == true &&
+                (
+                    (oldVersion != "" && c.Version != null &&
+                     c.Version.Contains(oldVersion, StringComparison.OrdinalIgnoreCase))
+                    ||
+                    c.Version == null
+                )
+            )
+            .ToList();
+
+        StateHasChanged();
+    }
+
+    async Task ConfirmTransfer(Card newCard)
+    {
+        var existingNormal = LiveInventory.GetCount(newCard.Id);
+        var existingFoil = LiveInventory.GetFoilCount(newCard.Id);
+
+        if (existingNormal > 0 || existingFoil > 0)
+        {
+            pendingTransferCard = newCard;
+            showAlreadyOwnedWarning = true;
+            return;
+        }
+
+        await DoTransfer(newCard);
+    }
+
+    async Task DoTransfer(Card newCard)
+    {
+        // Update live inventory
+        LiveInventory.AdjustCount(
+            newCard.Id,
+            selectedItem.Inventory.Count,
+            selectedItem.Inventory.FoilCount,
+            newCard
+        );
+        await LiveInventory.SaveAsync();
+
+        // Add to merged ledger
+        await Migrator.AddMigratedItemAsync(
+            selectedItem.Inventory,
+            selectedItem.Metadata,
+            newCard
+        );
+
+        // Remove from UI
+        legacyItems.Remove(selectedItem);
+        selectedItem = null;
+    }
+
+    async Task ForceTransfer()
+    {
+        showAlreadyOwnedWarning = false;
+
+        if (pendingTransferCard != null)
+        {
+            await DoTransfer(pendingTransferCard);
+            pendingTransferCard = null;
+        }
+    }
+}
