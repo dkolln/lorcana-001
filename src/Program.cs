@@ -6,6 +6,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpClient();
 
+// Lorcast API client: fail fast instead of the default 100s timeout.
+// DataManagementService retries timed-out set requests itself.
+builder.Services.AddHttpClient(DataManagementService.LorcastClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
+
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
