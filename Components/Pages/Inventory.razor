@@ -54,8 +54,11 @@ else
     List<InventoryDisplay> filteredInventory = new();
     string searchText = "";
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
+        await LiveInventory.LoadAsync();
+        await CardService.LoadLocalAsync();
+
         ownedCards = LiveInventory.Items
             .Select(kvp =>
             {

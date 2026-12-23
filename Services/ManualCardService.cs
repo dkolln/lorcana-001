@@ -65,6 +65,8 @@ namespace Lorcana_001.Services
             }
 
             // 4. Update card object before saving to JSON
+            newCard.Image_Uris ??= new ImageUris();
+            newCard.Image_Uris.Digital ??= new DigitalUris();
             newCard.Image_Uris.Digital.LocalImage = $"/custom-images/{fileName}";
 
             var currentCards = await LoadSecondaryCardsAsync();
