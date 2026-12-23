@@ -1,4 +1,4 @@
-using Lorcana_001.Components;
+﻿using Lorcana_001.Components;
 using Lorcana_001.Services;
 using Microsoft.AspNetCore.StaticFiles;
 
@@ -14,6 +14,7 @@ builder.Services.AddSingleton<CardManagerService>();
 builder.Services.AddSingleton<ManualCardService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddSingleton<DataManagementService>();
+builder.Services.AddScoped<GameService>();
 builder.Services.AddScoped<MigrationService>();
 builder.Services.AddScoped<MigrationAutomationService>();
 

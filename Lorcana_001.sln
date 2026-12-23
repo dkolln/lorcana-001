@@ -3,7 +3,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.10.12224.181 stable
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "lorcana_001", "lorcana_001.csproj", "{0DB69988-8C01-47DC-B8D5-006E7DC8E7FB}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lorcana_001", "src\Lorcana_001.csproj", "{0DB69988-8C01-47DC-B8D5-006E7DC8E7FB}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{265705E4-59BE-4DDB-9DB7-ABB0EC8B1D78}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Lorcana_001.Tests", "tests\Lorcana_001.Tests\Lorcana_001.Tests.csproj", "{72E151A4-1162-40D2-976D-CBEC93150244}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -15,11 +19,18 @@ Global
 		{0DB69988-8C01-47DC-B8D5-006E7DC8E7FB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0DB69988-8C01-47DC-B8D5-006E7DC8E7FB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0DB69988-8C01-47DC-B8D5-006E7DC8E7FB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{72E151A4-1162-40D2-976D-CBEC93150244}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{72E151A4-1162-40D2-976D-CBEC93150244}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{72E151A4-1162-40D2-976D-CBEC93150244}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{72E151A4-1162-40D2-976D-CBEC93150244}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {AB5D848F-6892-4CB4-8AAE-A4F6A80B7D8F}
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{72E151A4-1162-40D2-976D-CBEC93150244} = {265705E4-59BE-4DDB-9DB7-ABB0EC8B1D78}
 	EndGlobalSection
 EndGlobal
