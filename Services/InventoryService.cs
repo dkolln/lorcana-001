@@ -11,6 +11,8 @@ namespace Lorcana_001.Services
         private readonly string filePath;
         // Using a Dictionary for O(1) lookup speed
         private Dictionary<string, InventoryItem> items = new();
+        // Serializes concurrent SaveAsync calls so overlapping writes can't corrupt the file
+        private readonly SemaphoreSlim _saveLock = new(1, 1);
 
         public InventoryService(IWebHostEnvironment env)
         {
@@ -30,9 +32,17 @@ namespace Lorcana_001.Services
 
         public async Task SaveAsync()
         {
-            // Convert dictionary back to list for JSON storage
-            var json = JsonSerializer.Serialize(items.Values.ToList(), new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(filePath, json);
+            await _saveLock.WaitAsync();
+            try
+            {
+                // Convert dictionary back to list for JSON storage
+                var json = JsonSerializer.Serialize(items.Values.ToList(), new JsonSerializerOptions { WriteIndented = true });
+                await File.WriteAllTextAsync(filePath, json);
+            }
+            finally
+            {
+                _saveLock.Release();
+            }
         }
 
         // Updated to accept price data during the "Add" process

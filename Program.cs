@@ -12,10 +12,8 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddSingleton<CardManagerService>();
 builder.Services.AddSingleton<ManualCardService>();
-builder.Services.AddSingleton<CardMergeService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddSingleton<DataManagementService>();
-builder.Services.AddSingleton<LorcastImageService>();
 builder.Services.AddScoped<MigrationService>();
 builder.Services.AddScoped<MigrationAutomationService>();
 

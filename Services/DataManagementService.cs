@@ -102,13 +102,15 @@ namespace Lorcana_001.Services
             if (string.IsNullOrEmpty(imageUrl)) return;
 
             // Use .avif because that's what Lorcast serves by default
-            string localPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "cards", $"{cardId}.avif");
+            string localFolder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "images", "cards");
+            string localPath = Path.Combine(localFolder, $"{cardId}.avif");
 
             // Check if we already have it
             if (File.Exists(localPath)) return;
 
             try
             {
+                Directory.CreateDirectory(localFolder);
                 var imageBytes = await _http.GetByteArrayAsync(imageUrl);
                 await File.WriteAllBytesAsync(localPath, imageBytes);
             }

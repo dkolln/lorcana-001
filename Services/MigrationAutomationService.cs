@@ -73,9 +73,7 @@ namespace Lorcana_001.Services
                 }
                 else
                 {
-                    // No match or multiple matches → skip
-                    legacyItems.Remove(item);
-
+                    // No match or multiple matches → leave in legacyItems for manual review
                     Console.WriteLine(
                         matches.Count == 0
                             ? $"Auto-match: {item.Metadata.Name} → no matches"
