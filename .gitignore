@@ -16,13 +16,13 @@ obj/
 Thumbs.db
 
 ## Downloaded/cached card images (regenerated at runtime from Lorcast)
-wwwroot/images/cards/
+**/wwwroot/images/cards/
 
 ## Regenerable API caches and backups
-wwwroot/data/lorcastapi.json
-wwwroot/data/metadata.json
-wwwroot/data/migration_merged.json
-wwwroot/data/*.bak
+**/wwwroot/data/lorcastapi.json
+**/wwwroot/data/metadata.json
+**/wwwroot/data/migration_merged.json
+**/wwwroot/data/*.bak
 
 ## User inventory data (local app state, not source)
-wwwroot/data/inventory.json
+**/wwwroot/data/inventory.json

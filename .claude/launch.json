@@ -4,7 +4,7 @@
     {
       "name": "lorcana-web",
       "runtimeExecutable": "dotnet",
-      "runtimeArgs": ["run", "--urls", "http://localhost:5112"],
+      "runtimeArgs": ["run", "--project", "src", "--urls", "http://localhost:5112"],
       "port": 5112
     }
   ]

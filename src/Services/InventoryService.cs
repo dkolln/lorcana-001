@@ -45,6 +45,9 @@ namespace Lorcana_001.Services
             }
         }
 
+        /// <summary>
+        /// Changes the owned counts for a card. Counts never drop below zero.
+        /// </summary>
         // Updated to accept price data during the "Add" process
         public void AdjustCount(string key, int normalDelta, int foilDelta, Card cardData = null)
         {
