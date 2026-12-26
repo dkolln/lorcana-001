@@ -1,94 +1,94 @@
 ﻿using Lorcana_001.Models;
-using System.Text.Json;
 
 namespace Lorcana_001.Services
 {
+    /// <summary>
+    /// One user's owned cards. Get it from <see cref="InventoryProvider"/>, so their
+    /// tabs share it and can't overwrite each other's changes.
+    /// </summary>
     public class InventoryService
     {
-        public IReadOnlyDictionary<string, InventoryItem> Items => items;
+        private readonly string _filePath;
 
+        // Serializes loading and saving
+        private readonly SemaphoreSlim _lock = new(1, 1);
 
-        private readonly string filePath;
-        // Using a Dictionary for O(1) lookup speed
-        private Dictionary<string, InventoryItem> items = new();
-        // Serializes concurrent SaveAsync calls so overlapping writes can't corrupt the file
-        private readonly SemaphoreSlim _saveLock = new(1, 1);
+        // Replaced, never modified, so it can be read at any time without the lock
+        private volatile IReadOnlyDictionary<string, InventoryItem> _items = new Dictionary<string, InventoryItem>();
+        private bool _isLoaded;
 
-        public InventoryService(IWebHostEnvironment env)
+        public InventoryService(string filePath)
         {
-            filePath = Path.Combine(env.WebRootPath, "data/inventory.json");
+            _filePath = filePath;
         }
+
+        public IReadOnlyDictionary<string, InventoryItem> Items => _items;
 
         public async Task LoadAsync()
         {
-            if (File.Exists(filePath))
-            {
-                var json = await File.ReadAllTextAsync(filePath);
-                // Adjusting to handle the List inside your JSON
-                var list = JsonSerializer.Deserialize<List<InventoryItem>>(json) ?? new();
-                items = list.ToDictionary(i => i.CardKey);
-            }
-        }
-
-        public async Task SaveAsync()
-        {
-            await _saveLock.WaitAsync();
+            await _lock.WaitAsync();
             try
             {
-                // Convert dictionary back to list for JSON storage
-                var json = JsonSerializer.Serialize(items.Values.ToList(), new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(filePath, json);
+                await EnsureLoadedAsync();
             }
             finally
             {
-                _saveLock.Release();
+                _lock.Release();
             }
         }
 
         /// <summary>
-        /// Changes the owned counts for a card. Counts never drop below zero.
+        /// Changes the owned counts for a card and saves. Counts never drop below zero.
+        /// Pass the card to record its current prices.
         /// </summary>
-        // Updated to accept price data during the "Add" process
-        public void AdjustCount(string key, int normalDelta, int foilDelta, Card cardData = null)
+        public async Task AdjustCountAsync(string cardId, int normalDelta, int foilDelta, Card? cardData = null)
         {
-            if (!items.TryGetValue(key, out var item))
+            await _lock.WaitAsync();
+            try
             {
-                item = new InventoryItem { CardKey = key };
-                items.Add(key, item);
+                // Never save without what's already on disk
+                await EnsureLoadedAsync();
+
+                var items = new Dictionary<string, InventoryItem>(_items);
+                var item = items.TryGetValue(cardId, out var existing)
+                    ? existing.Copy()
+                    : new InventoryItem { CardKey = cardId };
+
+                item.Count = Math.Max(0, item.Count + normalDelta);
+                item.FoilCount = Math.Max(0, item.FoilCount + foilDelta);
+
+                if (cardData != null)
+                {
+                    item.LastKnownPrice = cardData.Prices?.Usd;
+                    item.LastKnownFoilPrice = cardData.Prices?.UsdFoil;
+                    item.PriceLastUpdated = DateTime.Now;
+                }
+
+                items[cardId] = item;
+                await JsonStore.WriteAsync(_filePath, items.Values.ToList());
+
+                // Only show the change once it is on disk
+                _items = items;
             }
-
-            item.Count = Math.Max(0, item.Count + normalDelta);
-            item.FoilCount = Math.Max(0, item.FoilCount + foilDelta);
-
-            // If we have fresh card data (from the UI/API), sync the price snapshot
-            if (cardData != null)
+            finally
             {
-                item.LastKnownPrice = cardData.Prices?.Usd;
-                item.LastKnownFoilPrice = cardData.Prices?.UsdFoil;
-                item.PriceLastUpdated = DateTime.Now;
+                _lock.Release();
             }
         }
 
-        public InventoryItem Get(string key) => items.GetValueOrDefault(key);
+        public int GetCount(string cardId) => _items.GetValueOrDefault(cardId)?.Count ?? 0;
 
-        // Helper to get a count for the UI without null checks
-        public int GetTotalCount(string key)
+        public int GetFoilCount(string cardId) => _items.GetValueOrDefault(cardId)?.FoilCount ?? 0;
+
+        public int GetTotalCount(string cardId) => GetCount(cardId) + GetFoilCount(cardId);
+
+        private async Task EnsureLoadedAsync()
         {
-            var item = Get(key);
-            return (item?.Count ?? 0) + (item?.FoilCount ?? 0);
-        }
+            if (_isLoaded) return;
 
-        public int GetCount(string cardId)
-        {
-            InventoryItem? item = items.GetValueOrDefault(cardId);
-            return item?.Count ?? 0;
+            var list = await JsonStore.ReadAsync<List<InventoryItem>>(_filePath);
+            _items = list.ToDictionary(i => i.CardKey);
+            _isLoaded = true;
         }
-
-        public int GetFoilCount(string cardId)
-        {
-            InventoryItem? item = items.GetValueOrDefault(cardId);
-            return item?.FoilCount ?? 0;
-        }
-
     }
 }

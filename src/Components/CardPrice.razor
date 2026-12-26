@@ -1,0 +1,13 @@
+@if (!string.IsNullOrEmpty(Card.Prices?.Usd))
+{
+    <span>$@Card.Prices.Usd</span>
+}
+else
+{
+    <span class="text-muted">No price</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public Card Card { get; set; } = default!;
+}

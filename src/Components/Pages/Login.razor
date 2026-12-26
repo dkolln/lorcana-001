@@ -1,0 +1,76 @@
+@page "/login"
+@attribute [AllowAnonymous]
+
+@inject UserStore Users
+@inject NavigationManager Navigation
+@inject ILogger<Login> Logger
+
+<PageTitle>Sign in</PageTitle>
+
+<h1>Sign in</h1>
+
+@if (error != null)
+{
+    <p class="text-danger" role="alert">@error</p>
+}
+
+<EditForm Model="Input" FormName="login" OnSubmit="SignInAsync" class="account-form">
+    <label>
+        Username
+        <InputText @bind-Value="Input.Username" class="form-control" autocomplete="username" />
+    </label>
+    <label>
+        Password
+        <InputText @bind-Value="Input.Password" type="password" class="form-control" autocomplete="current-password" />
+    </label>
+    <button type="submit" class="btn btn-primary">Sign in</button>
+</EditForm>
+
+<p>First time here, or was your password reset? Enter your username and leave the password empty.</p>
+
+@code {
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private LoginInput Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task SignInAsync()
+    {
+        var username = (Input.Username ?? "").Trim();
+        var (result, user) = await Users.CheckPasswordAsync(username, Input.Password ?? "");
+
+        if (result == PasswordCheck.Correct)
+        {
+            await HttpContext.SignInUserAsync(user!);
+            Navigation.NavigateTo(UserSession.LocalUrlOrHome(ReturnUrl));
+        }
+        else if (result == PasswordCheck.NeedsPassword)
+        {
+            var target = Navigation.GetUriWithQueryParameters("/create-password", new Dictionary<string, object?>
+            {
+                ["username"] = user!.Username,
+                ["returnUrl"] = ReturnUrl,
+            });
+            Navigation.NavigateTo(target);
+        }
+        else
+        {
+            Logger.LogWarning("Failed sign in for {Username}", username);
+            error = "That username and password don't match.";
+        }
+    }
+
+    private class LoginInput
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+    }
+}

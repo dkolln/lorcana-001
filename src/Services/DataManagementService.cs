@@ -37,12 +37,9 @@ namespace Lorcana_001.Services
             _httpFactory = httpFactory;
             _logger = logger;
 
-            var dataFolder = Path.Combine(env.WebRootPath, "data");
-            Directory.CreateDirectory(dataFolder);
-
-            _cardDataPath = Path.Combine(dataFolder, "lorcastapi.json");
-            _metaDataPath = Path.Combine(dataFolder, "metadata.json");
-            _imageFolder = Path.Combine(env.WebRootPath, "images", "cards");
+            _cardDataPath = env.DataFile("lorcastapi.json");
+            _metaDataPath = env.DataFile("metadata.json");
+            _imageFolder = env.CardImageFolder();
         }
 
         // The background refresh started by the last LoadCardsAsync call, if any (exposed for tests)
@@ -161,8 +158,7 @@ namespace Lorcana_001.Services
                 return;
             }
 
-            await WriteAllTextAtomicAsync(_cardDataPath,
-                JsonSerializer.Serialize(allCards, new JsonSerializerOptions { WriteIndented = true }));
+            await JsonStore.WriteAsync(_cardDataPath, allCards);
 
             meta.TotalCardsStored = allCards.Count;
             meta.ApiSchemaVersion = 0;
@@ -184,14 +180,12 @@ namespace Lorcana_001.Services
         // Returns null if the set could not be fetched after retrying.
         private async Task<List<Card>?> FetchSetAsync(HttpClient http, int setNumber)
         {
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-
             for (int attempt = 1; attempt <= MaxAttemptsPerSet; attempt++)
             {
                 try
                 {
                     var json = await http.GetStringAsync($"https://api.lorcast.com/v0/sets/{setNumber}/cards");
-                    return JsonSerializer.Deserialize<List<Card>>(json, options) ?? new List<Card>();
+                    return JsonSerializer.Deserialize<List<Card>>(json, JsonStore.Options) ?? new List<Card>();
                 }
                 catch (Exception ex) when (IsTransient(ex) && attempt < MaxAttemptsPerSet)
                 {
@@ -229,7 +223,7 @@ namespace Lorcana_001.Services
 
             foreach (var card in cards)
             {
-                var result = await EnsureImageAsync(http, card.Image_Uris?.Digital?.Large, card.Id);
+                var result = await EnsureImageAsync(http, card.ImageUris?.Digital?.Large, card.Id);
                 if (result == false)
                 {
                     if (++consecutiveFailures >= MaxConsecutiveImageFailures)
@@ -270,35 +264,11 @@ namespace Lorcana_001.Services
             }
         }
 
-        private async Task<List<Card>> ReadCachedCardsAsync()
-        {
-            if (!File.Exists(_cardDataPath)) return new List<Card>();
+        private Task<List<Card>> ReadCachedCardsAsync() => JsonStore.ReadAsync<List<Card>>(_cardDataPath);
 
-            var json = await File.ReadAllTextAsync(_cardDataPath);
-            return JsonSerializer.Deserialize<List<Card>>(json) ?? new List<Card>();
-        }
+        public Task<MetaData> GetMetaDataAsync() => JsonStore.ReadAsync<MetaData>(_metaDataPath);
 
-        public async Task<MetaData> GetMetaDataAsync()
-        {
-            if (!File.Exists(_metaDataPath)) return new MetaData();
-
-            var json = await File.ReadAllTextAsync(_metaDataPath);
-            return JsonSerializer.Deserialize<MetaData>(json) ?? new MetaData();
-        }
-
-        private async Task SaveMetaDataAsync(MetaData meta)
-        {
-            var json = JsonSerializer.Serialize(meta, new JsonSerializerOptions { WriteIndented = true });
-            await WriteAllTextAtomicAsync(_metaDataPath, json);
-        }
-
-        // Write to a temp file and swap it in, so readers never see a half-written file.
-        private static async Task WriteAllTextAtomicAsync(string path, string contents)
-        {
-            var tempPath = path + ".tmp";
-            await File.WriteAllTextAsync(tempPath, contents);
-            File.Move(tempPath, path, overwrite: true);
-        }
+        private Task SaveMetaDataAsync(MetaData meta) => JsonStore.WriteAsync(_metaDataPath, meta);
 
         // Refresh now, regardless of when the last sync ran
         public Task ForceSyncAsync() => RefreshAllDataAsync(force: true);

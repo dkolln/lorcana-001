@@ -1,29 +1,34 @@
 ﻿@page "/inventory"
 @rendermode InteractiveServer
 
-@inject InventoryService LiveInventory
+@inject InventoryProvider Inventories
 @inject CardManagerService CardService
+@inject CardImageService Images
 
 <h3>Your Inventory</h3>
 
 <input type="text" class="search-box" placeholder="Search your inventory..." @oninput="UpdateSearch" />
 
-@if (filteredInventory == null)
+@if (filteredCards == null)
 {
     <p>Loading...</p>
 }
-else if (!filteredInventory.Any())
+else if (!ownedCards.Any())
 {
     <p>You have no cards in your inventory.</p>
+}
+else if (!filteredCards.Any())
+{
+    <p>No matching cards found.</p>
 }
 else
 {
     <div class="inventory-scroll">
         <div class="inventory-grid">
-            @foreach (var entry in filteredInventory)
+            @foreach (var entry in filteredCards)
             {
                 <div class="inventory-card">
-                    <img src="@entry.Card.Image_Uris?.Digital?.Small" width="120" />
+                    <img src="@Images.GetSource(entry.Card)" alt="@entry.Card.Name" width="120" loading="lazy" />
 
                     <h4>@entry.Card.Name</h4>
 
@@ -33,14 +38,11 @@ else
                     }
 
                     <p><strong>Set:</strong> @entry.Card.Set?.Name</p>
-                    <p><strong>Number:</strong> @entry.Card.Collector_Number</p>
+                    <p><strong>Number:</strong> @entry.Card.CollectorNumber</p>
 
                     <p><strong>Owned:</strong> @entry.Count normal, @entry.FoilCount foil</p>
 
-                    @if (entry.Card.Prices != null)
-                    {
-                        <p><strong>Price:</strong> $@entry.Card.Prices?.Usd</p>
-                    }
+                    <p><strong>Price:</strong> <CardPrice Card="entry.Card" /></p>
                 </div>
             }
         </div>
@@ -50,60 +52,45 @@ else
 @code {
     record InventoryDisplay(Card Card, int Count, int FoilCount);
 
-    List<InventoryDisplay> ownedCards;
-    List<InventoryDisplay> filteredInventory = new();
+    List<InventoryDisplay> ownedCards = new();
+    List<InventoryDisplay>? filteredCards; // null while loading
     string searchText = "";
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
-        await LiveInventory.LoadAsync();
-        await CardService.LoadLocalAsync();
+        var inventory = Inventories.For((await AuthState).User.Identity!.Name!);
+        await inventory.LoadAsync();
+        var cardsById = (await CardService.LoadLocalAsync())
+            .DistinctBy(c => c.Id)
+            .ToDictionary(c => c.Id);
 
-        ownedCards = LiveInventory.Items
-            .Select(kvp =>
-            {
-                var cardId = kvp.Key;
-                var inv = kvp.Value;
-
-                var card = CardService.AllCards.FirstOrDefault(c => c.Id == cardId);
-                if (card == null)
-                    return null;
-
-                return new InventoryDisplay(card, inv.Count, inv.FoilCount);
-            })
-            .Where(x => x != null)
-            .Where(y => y.Count > 0 || y.FoilCount > 0)
+        ownedCards = inventory.Items.Values
+            .Where(i => i.Count > 0 || i.FoilCount > 0)
+            .Select(i => cardsById.TryGetValue(i.CardKey, out var card)
+                ? new InventoryDisplay(card, i.Count, i.FoilCount)
+                : null)
+            .OfType<InventoryDisplay>()
             .OrderBy(x => x.Card.Name)
             .ToList();
 
-        // 🔥 This ensures the page loads with ALL inventory visible
-        filteredInventory = ownedCards;
+        ApplySearch();
     }
-
 
     private void UpdateSearch(ChangeEventArgs e)
     {
         searchText = e.Value?.ToString() ?? "";
 
-        if (string.IsNullOrWhiteSpace(searchText))
-        {
-            filteredInventory = ownedCards;
-            StateHasChanged();
-            return;
-        }
+        // Still loading: the search is applied once the cards arrive
+        if (filteredCards != null) ApplySearch();
+    }
 
-        var term = searchText.Trim();
-
-        filteredInventory = ownedCards
-            .Where(x =>
-                (x.Card.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                (x.Card.Version?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                (x.Card.Set?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                (x.Card.Type != null && x.Card.Type.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            )
-            .OrderBy(x => x.Card.Name)
-            .ToList();
-
-        StateHasChanged();
+    private void ApplySearch()
+    {
+        filteredCards = string.IsNullOrWhiteSpace(searchText)
+            ? ownedCards
+            : ownedCards.Where(x => CardSearch.Matches(x.Card, searchText)).ToList();
     }
 }

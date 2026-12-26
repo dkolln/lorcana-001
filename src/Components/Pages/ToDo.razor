@@ -1,0 +1,81 @@
+@page "/todo"
+@attribute [Authorize(Roles = Roles.Admin)]
+@rendermode InteractiveServer
+
+@inject TodoService Todos
+@inject ILogger<ToDo> Logger
+
+<PageTitle>To Do</PageTitle>
+
+<h1>To Do</h1>
+
+@if (error != null)
+{
+    <p class="text-danger" role="alert">@error</p>
+}
+
+<form class="todo-add" @onsubmit="AddAsync">
+    <input class="form-control" placeholder="What needs doing?" maxlength="200"
+           @bind="newTitle" @bind:event="oninput" />
+    <button type="submit" class="btn btn-primary">Add</button>
+</form>
+
+@if (items == null)
+{
+    <p>Loading...</p>
+}
+else if (!items.Any())
+{
+    <p>Nothing to do yet.</p>
+}
+else
+{
+    <ul class="todo-list">
+        @foreach (var item in items.OrderBy(i => i.Done))
+        {
+            <li @key="item.Id">
+                <label class="@(item.Done ? "done" : "")">
+                    <input type="checkbox" checked="@item.Done" @onchange="() => ToggleAsync(item)" />
+                    @item.Title
+                </label>
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveAsync(item)">Remove</button>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<TodoItem>? items;
+    private string newTitle = "";
+    private string? error;
+
+    protected override Task OnInitializedAsync() => RunAsync(Todos.GetAllAsync);
+
+    private async Task AddAsync()
+    {
+        var title = newTitle.Trim();
+        if (title.Length == 0) return;
+
+        if (await RunAsync(() => Todos.AddAsync(title))) newTitle = "";
+    }
+
+    private Task ToggleAsync(TodoItem item) => RunAsync(() => Todos.SetDoneAsync(item.Id, !item.Done));
+
+    private Task RemoveAsync(TodoItem item) => RunAsync(() => Todos.RemoveAsync(item.Id));
+
+    private async Task<bool> RunAsync(Func<Task<List<TodoItem>>> action)
+    {
+        error = null;
+        try
+        {
+            items = await action();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not read or save the task list");
+            error = "Couldn't read or save the task list.";
+            return false;
+        }
+    }
+}

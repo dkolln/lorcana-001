@@ -4,6 +4,7 @@ namespace Lorcana_001.Services
 {
     /// <summary>
     /// Runs a two player game against the computer. Work in progress.
+    /// Moves the rules don't allow return false and change nothing.
     /// </summary>
     public class GameService
     {
@@ -36,11 +37,15 @@ namespace Lorcana_001.Services
             // TODO: let each player mulligan
         }
 
-        private void Draw(PlayerState player)
+        private bool Draw(PlayerState player)
         {
+            // TODO: decide what running out of cards does to the game
+            if (player.DrawPile.Count == 0) return false;
+
             var card = player.DrawPile[0];
             player.DrawPile.RemoveAt(0);
             player.Hand.Add(card);
+            return true;
         }
 
         public bool InkCard(Card card)
@@ -64,17 +69,17 @@ namespace Lorcana_001.Services
             return true;
         }
 
-        public void Quest(CardInPlay character)
+        public bool Quest(CardInPlay character)
         {
-            if (!character.IsDry || character.Exerted)
-                throw new InvalidOperationException("That character can't quest right now.");
+            if (!State.Active.Board.Contains(character) || !character.IsDry || character.Exerted) return false;
 
             character.Exerted = true;
             State.Active.Lore += character.Card.Lore ?? 0;
             _logger.LogInformation("{Player} now has {Lore} lore", State.Active.Name, State.Active.Lore);
+            return true;
         }
 
-        public void Challenge(CardInPlay attacker, CardInPlay defender)
+        public bool Challenge(CardInPlay attacker, CardInPlay defender)
         {
             // TODO: damage, banishing and keywords (Evasive, Bodyguard, Challenger, Resist)
             throw new NotImplementedException();
