@@ -9,7 +9,7 @@
         public DateTime? LastAttempt { get; set; }
 
         // Sets that could not be fetched on the last attempt (their cached cards were kept)
-        public List<int> FailedSets { get; set; } = new();
+        public List<string> FailedSetCodes { get; set; } = new();
 
         public int TotalCardsStored { get; set; }
         public decimal ApiSchemaVersion {get; set;}
