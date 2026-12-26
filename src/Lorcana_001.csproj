@@ -21,4 +21,8 @@
     <Folder Include="wwwroot\images\cards\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lorcana_001.Tests" />
+  </ItemGroup>
+
 </Project>
