@@ -6,6 +6,7 @@
 .git/
 .vs/
 snapshot/
+dist/
 wwwroot/
 src/wwwroot/data/
 src/wwwroot/images/

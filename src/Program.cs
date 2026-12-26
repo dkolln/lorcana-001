@@ -50,13 +50,14 @@ builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
 
-// First run: create the accounts and give the admin the inventory from before there were users
+// First run: create the accounts and hand out inventories
 var seedUsers = app.Configuration.GetSection("SeedUsers").Get<List<SeedUser>>();
 var admin = await app.Services.GetRequiredService<UserStore>().EnsureAdminAsync(seedUsers);
 if (admin != null)
 {
     app.Services.GetRequiredService<InventoryProvider>().ImportSharedInventory(admin.Username);
 }
+app.Services.GetRequiredService<InventoryProvider>().ImportStartingInventories();
 
 if (!app.Environment.IsDevelopment())
 {

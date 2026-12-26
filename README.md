@@ -7,18 +7,20 @@ A Blazor Server app for tracking a Disney Lorcana card collection. Card data and
 You need Docker, and an internet connection the first time only.
 
 ```
-docker compose up -d --build
+docker compose --profile test build
+docker compose up -d
 ```
 
 Then open http://localhost:8080.
 
-The first run downloads the .NET images and packages, runs the tests, and copies every card and image from Lorcast into `snapshot/`. That takes a while. `docker compose logs -f snapshot` shows progress; if it stops part way, run the command again and it carries on.
+The first run downloads the .NET images and packages and runs the tests. If there is no card library in `snapshot/`, it also copies every card and image from Lorcast, which takes a while. `docker compose logs -f snapshot` shows progress; if it stops part way, run the command again and it carries on.
 
-After that, `docker compose up -d` (without `--build`) works with no internet. The app gets its cards from a stand-in API that serves the snapshot.
+After that, `docker compose up -d` and `docker compose run --rm test` work with no internet. The app gets its cards from a stand-in API that serves the snapshot.
 
 - **Sign in** with `admin`, or `user1` to `user10`. Each password starts out the same as the username (see `SeedUsers` in `src/appsettings.json`). The app listens on this computer only; change the passwords before changing that.
+- **Starting cards:** a user with no inventory gets `src/starting-data/<username>.json`, if there is one. `admin` starts with a real collection, `user1` with a randomly opened Shimmering Skies booster box (24 packs, no Enchanted).
 - **Newer cards:** `docker compose run --rm snapshot download --refresh`
-- **Fixed starting set:** hand over the `snapshot/` folder with the project and setup will use it instead of downloading.
+- **Hand it to someone else:** `.\make-package.ps1` makes `dist\lorcana-offline.zip`, the project with the card library in it, so their install downloads no cards. The library is not in git.
 - **Start over:** `docker compose down -v` deletes accounts, inventories and tasks. The snapshot stays.
 
 Without Docker, `dotnet run --project src` (.NET 10) uses the live Lorcast API.

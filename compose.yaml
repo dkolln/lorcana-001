@@ -13,6 +13,28 @@ services:
     volumes:
       - ./snapshot:/snapshot
 
+  # Runs the tests with no network at all, against the code as it is now:
+  #   docker compose run --rm test
+  # It is only built when asked for: docker compose --profile test build
+  test:
+    build:
+      context: .
+      target: build
+    image: lorcana-test
+    profiles: [test]
+    network_mode: none
+    volumes:
+      - .:/project:ro
+    command:
+      - sh
+      - -c
+      - >
+        mkdir /tmp/work &&
+        tar -C /project --exclude=bin --exclude=obj --exclude=App_Data --exclude=.git --exclude=.vs
+        --exclude=./snapshot --exclude=./dist --exclude=./wwwroot
+        --exclude=./src/wwwroot/data --exclude=./src/wwwroot/images -cf - . | tar -C /tmp/work -xf - &&
+        dotnet test /tmp/work/Lorcana_001.sln
+
   # Stands in for api.lorcast.com. Its network has no route to the internet.
   card-api:
     image: lorcana-card-api

@@ -120,6 +120,27 @@ namespace Lorcana_001.Tests
         }
 
         [Fact]
+        public async Task UsersGetStartingInventoriesWithoutLosingTheirOwn()
+        {
+            var folder = Path.Combine(_root.ContentRootPath, "starting-data");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "admin.json"), """[{"CardKey":"a","Count":2,"FoilCount":0}]""");
+            File.WriteAllText(Path.Combine(folder, "user1.json"), """[{"CardKey":"b","Count":4,"FoilCount":0}]""");
+            await new InventoryProvider(_root).For("admin").AdjustCountAsync("c", 1, 0); // already has cards
+            var inventories = new InventoryProvider(_root);
+
+            inventories.ImportStartingInventories();
+
+            var admins = inventories.For("admin");
+            var players = inventories.For("user1");
+            await admins.LoadAsync();
+            await players.LoadAsync();
+            Assert.Equal(0, admins.GetCount("a"));
+            Assert.Equal(1, admins.GetCount("c"));
+            Assert.Equal(4, players.GetCount("b"));
+        }
+
+        [Fact]
         public async Task TasksCanBeAddedTickedAndRemoved()
         {
             var todos = new TodoService(_root);

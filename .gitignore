@@ -20,6 +20,7 @@ Thumbs.db
 
 ## Downloaded card data and images (not ours to publish in a public repo)
 snapshot/
+dist/
 
 ## Regenerable API caches and backups
 **/wwwroot/data/lorcastapi.json
