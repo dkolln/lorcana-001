@@ -1,0 +1,13 @@
+# Keep local data and build output out of the images
+**/bin/
+**/obj/
+**/*.user
+**/App_Data/
+.git/
+.vs/
+snapshot/
+wwwroot/
+src/wwwroot/data/
+src/wwwroot/images/
+src/wwwroot/custom-images/
+*.before-fix

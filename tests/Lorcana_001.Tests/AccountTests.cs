@@ -28,6 +28,24 @@ namespace Lorcana_001.Tests
         }
 
         [Fact]
+        public async Task SeedAccountsAreCreatedOnceWithHashedPasswords()
+        {
+            var seeds = new[]
+            {
+                new SeedUser { Username = "boss", Password = "seed-secret", Role = Roles.Admin },
+                new SeedUser { Username = "player", Password = "pw", Role = Roles.Player },
+            };
+
+            Assert.Equal("boss", (await _users.EnsureAdminAsync(seeds))!.Username);
+            Assert.DoesNotContain("seed-secret", File.ReadAllText(UserFile));
+            Assert.Equal(PasswordCheck.Correct, (await _users.CheckPasswordAsync("player", "pw")).Result);
+
+            await _users.RemoveAsync("player");
+            await _users.EnsureAdminAsync(seeds); // a restart must not bring it back
+            Assert.Null(await _users.FindAsync("player"));
+        }
+
+        [Fact]
         public async Task ChosenPasswordIsStoredAsAHashAndCannotBeReplaced()
         {
             await _users.EnsureAdminAsync();

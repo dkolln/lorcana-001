@@ -8,6 +8,14 @@ namespace Lorcana_001.Models
         public const string Player = "Player";
     }
 
+    // An account to create on first run, listed under SeedUsers in appsettings.json
+    public class SeedUser
+    {
+        public string Username { get; set; } = "";
+        public string Role { get; set; } = Roles.Player;
+        public string Password { get; set; } = "";
+    }
+
     public class UserAccount
     {
         public string Username { get; set; } = "";

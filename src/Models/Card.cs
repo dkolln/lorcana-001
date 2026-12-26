@@ -83,6 +83,12 @@ namespace Lorcana_001.Models
         public string? Name { get; set; }
     }
 
+    // What the API returns when asked for the sets
+    public class SetList
+    {
+        public List<SetInfo> Results { get; set; } = new();
+    }
+
     public class Prices
     {
         [JsonPropertyName("usd")]

@@ -1,0 +1,58 @@
+name: lorcana
+
+services:
+  # Runs once to download the card snapshot into ./snapshot. When the snapshot is
+  # already there it exits straight away without using the network.
+  snapshot:
+    build:
+      context: .
+      target: card-api
+    image: lorcana-card-api
+    command: ["download"]
+    user: root # so it can write to the folder on any host
+    volumes:
+      - ./snapshot:/snapshot
+
+  # Stands in for api.lorcast.com. Its network has no route to the internet.
+  card-api:
+    image: lorcana-card-api
+    pull_policy: never
+    depends_on:
+      snapshot:
+        condition: service_completed_successfully
+    volumes:
+      - ./snapshot:/snapshot:ro
+    networks:
+      - cards
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      target: app
+    image: lorcana-app
+    depends_on:
+      - card-api
+    environment:
+      CardApi__BaseUrl: http://card-api:8080
+    ports:
+      - "127.0.0.1:8080:8080" # this computer only; the seeded passwords are public
+    volumes:
+      - accounts:/app/App_Data
+      - card-data:/app/wwwroot/data
+      - card-images:/app/wwwroot/images
+      - custom-images:/app/wwwroot/custom-images
+    networks:
+      - default
+      - cards
+    restart: unless-stopped
+
+networks:
+  cards:
+    internal: true
+
+volumes:
+  accounts: # users, inventories and tasks
+  card-data:
+  card-images:
+  custom-images:

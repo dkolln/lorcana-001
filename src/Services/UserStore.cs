@@ -40,15 +40,28 @@ namespace Lorcana_001.Services
         public async Task<UserAccount?> FindAsync(string username) => Find(await GetAllAsync(), username);
 
         /// <summary>
-        /// Creates an admin account without a password if there are no accounts at all.
-        /// Returns the first admin.
+        /// If there are no accounts at all, creates the seed accounts, making sure one of
+        /// them is an admin. Returns the first admin.
         /// </summary>
-        public Task<UserAccount?> EnsureAdminAsync() => LockedAsync(async () =>
+        public Task<UserAccount?> EnsureAdminAsync(IEnumerable<SeedUser>? seeds = null) => LockedAsync(async () =>
         {
             var users = await ReadAsync();
             if (users.Count == 0)
             {
-                users.Add(new UserAccount { Username = DefaultAdminName, Role = Roles.Admin });
+                foreach (var seed in seeds ?? Enumerable.Empty<SeedUser>())
+                {
+                    if (!IsValidUsername(seed.Username) || Find(users, seed.Username) != null) continue;
+
+                    var user = new UserAccount { Username = seed.Username, Role = Normalize(seed.Role) };
+                    // Seed passwords may be shorter than ones chosen in the app
+                    if (seed.Password.Length > 0) user.Password = _hasher.HashPassword(user, seed.Password);
+                    users.Add(user);
+                }
+
+                if (users.All(u => u.Role != Roles.Admin))
+                {
+                    users.Add(new UserAccount { Username = DefaultAdminName, Role = Roles.Admin });
+                }
                 await WriteAsync(users);
             }
 

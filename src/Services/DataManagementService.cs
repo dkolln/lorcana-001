@@ -7,22 +7,17 @@ namespace Lorcana_001.Services
     public class DataManagementService
     {
         public const string LorcastClientName = "lorcast";
-        public const int SetCount = 11;
-
         // A full refresh is due after this long
         public static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(24);
         // After a failed or partial sync, wait this long before trying again
         public static readonly TimeSpan RetryInterval = TimeSpan.FromHours(1);
 
-        private const int MaxAttemptsPerSet = 3;
-        // Stop downloading images for this sync after this many failures in a row
-        private const int MaxConsecutiveImageFailures = 5;
+        private const int MaxAttempts = 3;
 
         private readonly IHttpClientFactory _httpFactory;
         private readonly ILogger<DataManagementService> _logger;
         private readonly string _cardDataPath;
         private readonly string _metaDataPath;
-        private readonly string _imageFolder;
 
         // Only one sync runs at a time
         private readonly SemaphoreSlim _syncLock = new(1, 1);
@@ -39,7 +34,6 @@ namespace Lorcana_001.Services
 
             _cardDataPath = env.DataFile("lorcastapi.json");
             _metaDataPath = env.DataFile("metadata.json");
-            _imageFolder = env.CardImageFolder();
         }
 
         // The background refresh started by the last LoadCardsAsync call, if any (exposed for tests)
@@ -115,45 +109,54 @@ namespace Lorcana_001.Services
 
         private async Task SyncAsync()
         {
-            _logger.LogInformation("Syncing with Lorcast API...");
+            _logger.LogInformation("Syncing card data...");
 
             var http = _httpFactory.CreateClient(LorcastClientName);
+            var meta = await GetMetaDataAsync();
+            meta.LastAttempt = DateTime.UtcNow;
+
+            // The API says which sets exist, so new ones are picked up by themselves
+            var sets = (await FetchAsync<SetList>(http, "v0/sets", "the set list"))?.Results;
+            if (sets is not { Count: > 0 })
+            {
+                _logger.LogWarning("No set list from the card API; keeping existing card data. Will retry after {Interval}.", RetryInterval);
+                await SaveMetaDataAsync(meta);
+                return;
+            }
+
             var cached = await ReadCachedCardsAsync();
             var allCards = new List<Card>();
-            var freshCards = new List<Card>();
-            var failedSets = new List<int>();
+            var failedSets = new List<string>();
 
-            for (int i = 1; i <= SetCount; i++)
+            foreach (var set in sets)
             {
-                var setCards = await FetchSetAsync(http, i);
+                // Keep the API happy
+                await Delay(TimeSpan.FromMilliseconds(100));
+
+                var path = $"v0/sets/{Uri.EscapeDataString(set.Id ?? set.Code ?? "")}/cards";
+                var setCards = await FetchAsync<List<Card>>(http, path, $"set {set.Code}");
 
                 if (setCards != null)
                 {
                     allCards.AddRange(setCards);
-                    freshCards.AddRange(setCards);
-                    _logger.LogInformation("Added {Count} cards from Set {Set}.", setCards.Count, i);
+                    _logger.LogInformation("Added {Count} cards from set {Set}.", setCards.Count, set.Code);
                 }
                 else
                 {
                     // Keep what we already had for this set instead of dropping it.
-                    var kept = cached.Where(c => c.Set?.Code == i.ToString()).ToList();
+                    var kept = cached.Where(c => c.Set?.Code == set.Code).ToList();
                     allCards.AddRange(kept);
-                    failedSets.Add(i);
-                    _logger.LogWarning("Set {Set} could not be fetched; kept {Count} cached cards.", i, kept.Count);
+                    failedSets.Add(set.Code ?? "");
+                    _logger.LogWarning("Set {Set} could not be fetched; kept {Count} cached cards.", set.Code, kept.Count);
                 }
-
-                // Keep the API happy
-                await Delay(TimeSpan.FromMilliseconds(100));
             }
 
-            var meta = await GetMetaDataAsync();
-            meta.LastAttempt = DateTime.UtcNow;
-            meta.FailedSets = failedSets;
+            meta.FailedSetCodes = failedSets;
 
-            if (failedSets.Count == SetCount)
+            if (failedSets.Count == sets.Count)
             {
                 // The API is down or unreachable: leave the cache exactly as it was.
-                _logger.LogWarning("Lorcast sync failed for every set; keeping existing card data. Will retry after {Interval}.", RetryInterval);
+                _logger.LogWarning("Card sync failed for every set; keeping existing card data. Will retry after {Interval}.", RetryInterval);
                 await SaveMetaDataAsync(meta);
                 return;
             }
@@ -172,31 +175,28 @@ namespace Lorcana_001.Services
                 _logger.LogInformation("Sync complete: {Count} cards.", allCards.Count);
             else
                 _logger.LogWarning("Partial sync: sets {Sets} failed and will be retried after {Interval}.", string.Join(", ", failedSets), RetryInterval);
-
-            // Card data is saved, so images can be downloaded afterwards without holding it up.
-            await DownloadImagesAsync(http, freshCards);
         }
 
-        // Returns null if the set could not be fetched after retrying.
-        private async Task<List<Card>?> FetchSetAsync(HttpClient http, int setNumber)
+        // Returns null if it could not be fetched after retrying.
+        private async Task<T?> FetchAsync<T>(HttpClient http, string path, string what) where T : class
         {
-            for (int attempt = 1; attempt <= MaxAttemptsPerSet; attempt++)
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 try
                 {
-                    var json = await http.GetStringAsync($"https://api.lorcast.com/v0/sets/{setNumber}/cards");
-                    return JsonSerializer.Deserialize<List<Card>>(json, JsonStore.Options) ?? new List<Card>();
+                    var json = await http.GetStringAsync(path);
+                    return JsonSerializer.Deserialize<T>(json, JsonStore.Options);
                 }
-                catch (Exception ex) when (IsTransient(ex) && attempt < MaxAttemptsPerSet)
+                catch (Exception ex) when (IsTransient(ex) && attempt < MaxAttempts)
                 {
                     var backoff = TimeSpan.FromSeconds(Math.Pow(2, attempt - 1));
-                    _logger.LogWarning("Set {Set} attempt {Attempt} failed ({Error}); retrying in {Backoff}.",
-                        setNumber, attempt, Describe(ex), backoff);
+                    _logger.LogWarning("Fetching {What}: attempt {Attempt} failed ({Error}); retrying in {Backoff}.",
+                        what, attempt, Describe(ex), backoff);
                     await Delay(backoff);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError("Sync error on Set {Set}: {Error}", setNumber, Describe(ex));
+                    _logger.LogError("Could not fetch {What}: {Error}", what, Describe(ex));
                     return null;
                 }
             }
@@ -216,53 +216,6 @@ namespace Lorcana_001.Services
 
         private static string Describe(Exception ex) =>
             ex is TaskCanceledException ? "request timed out" : ex.Message;
-
-        private async Task DownloadImagesAsync(HttpClient http, List<Card> cards)
-        {
-            int consecutiveFailures = 0;
-
-            foreach (var card in cards)
-            {
-                var result = await EnsureImageAsync(http, card.ImageUris?.Digital?.Large, card.Id);
-                if (result == false)
-                {
-                    if (++consecutiveFailures >= MaxConsecutiveImageFailures)
-                    {
-                        _logger.LogWarning("Stopping image downloads after {Count} failures in a row; the rest will be tried on the next sync.", consecutiveFailures);
-                        return;
-                    }
-                }
-                else if (result == true)
-                {
-                    consecutiveFailures = 0;
-                }
-            }
-        }
-
-        // true = downloaded, false = failed, null = nothing to do
-        private async Task<bool?> EnsureImageAsync(HttpClient http, string? imageUrl, string cardId)
-        {
-            if (string.IsNullOrEmpty(imageUrl)) return null;
-
-            // Use .avif because that's what Lorcast serves by default
-            string localPath = Path.Combine(_imageFolder, $"{cardId}.avif");
-
-            // Check if we already have it
-            if (File.Exists(localPath)) return null;
-
-            try
-            {
-                Directory.CreateDirectory(_imageFolder);
-                var imageBytes = await http.GetByteArrayAsync(imageUrl);
-                await File.WriteAllBytesAsync(localPath, imageBytes);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("Image skip for {CardId}: {Error}", cardId, Describe(ex));
-                return false;
-            }
-        }
 
         private Task<List<Card>> ReadCachedCardsAsync() => JsonStore.ReadAsync<List<Card>>(_cardDataPath);
 

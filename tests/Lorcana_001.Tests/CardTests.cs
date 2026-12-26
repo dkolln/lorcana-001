@@ -1,6 +1,8 @@
+using System.Net;
 using System.Text.Json;
 using Lorcana_001.Models;
 using Lorcana_001.Services;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Lorcana_001.Tests
@@ -53,24 +55,47 @@ namespace Lorcana_001.Tests
         }
 
         [Fact]
-        public void ImageFallsBackFromDownloadedToRemoteToPlaceholder()
+        public async Task ImagesComeFromThisAppAndAreDownloadedOnFirstUse()
         {
             using var root = new TestWebRoot();
-            var images = new CardImageService(root);
+            var api = new FakeImageApi();
+            var images = new CardImageService(root, api, NullLogger<CardImageService>.Instance);
             var card = new Card { Id = "a" };
 
             Assert.Equal("/placeholder.png", images.GetSource(card));
+            Assert.Null(await images.EnsureDownloadedAsync(card));
 
-            card.ImageUris = new ImageUris { Digital = new DigitalUris { Small = "small" } };
-            Assert.Equal("small", images.GetSource(card));
+            card.ImageUris = new ImageUris { Digital = new DigitalUris { Small = "http://cards.test/a.avif" } };
+            Assert.Equal("/images/cards/a.avif", images.GetSource(card)); // never the remote address
+            Assert.Equal(0, api.Requests); // showing a page downloads nothing by itself
 
-            card.ImageUris.Digital.LocalImage = "/custom-images/a.png";
+            var path = await images.EnsureDownloadedAsync(card);
+            await images.EnsureDownloadedAsync(card);
+            Assert.True(File.Exists(path));
+            Assert.Equal(1, api.Requests);
+        }
+
+        [Fact]
+        public void ACustomImageWinsUntilTheCardImageIsDownloaded()
+        {
+            using var root = new TestWebRoot();
+            var images = new CardImageService(root, new FakeImageApi(), NullLogger<CardImageService>.Instance);
+            var card = new Card { Id = "a", ImageUris = new ImageUris { Digital = new DigitalUris { LocalImage = "/custom-images/a.png" } } };
+
             Assert.Equal("/custom-images/a.png", images.GetSource(card));
+        }
 
-            var folder = Path.Combine(root.WebRootPath, "images", "cards");
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "a.avif"), "");
-            Assert.Equal("/images/cards/a.avif", images.GetSource(card));
+        private class FakeImageApi : HttpMessageHandler, IHttpClientFactory
+        {
+            public int Requests { get; private set; }
+
+            public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                Requests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 1 }) });
+            }
         }
     }
 }

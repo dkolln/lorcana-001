@@ -1,18 +1,24 @@
 ﻿using Lorcana_001.Components;
+using Lorcana_001.Models;
 using Lorcana_001.Services;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.StaticFiles;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpClient();
 
-// Lorcast API client: fail fast instead of the default 100s timeout.
-// DataManagementService retries timed-out set requests itself.
+// Where card data comes from. Docker points this at the stand-in API.
+var cardApiUrl = builder.Configuration["CardApi:BaseUrl"] ?? "https://api.lorcast.com";
+
+// Card API client: fail fast instead of the default 100s timeout.
+// DataManagementService retries timed-out requests itself.
 builder.Services.AddHttpClient(DataManagementService.LorcastClientName, client =>
 {
+    client.BaseAddress = new Uri(cardApiUrl);
     client.Timeout = TimeSpan.FromSeconds(20);
 });
 
@@ -37,12 +43,16 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Events.OnValidatePrincipal = UserSession.ValidateAsync;
     });
 builder.Services.AddAuthorization();
+// Keep the sign-in cookie keys with the accounts, so restarting a container keeps people signed in
+builder.Services.AddDataProtection().PersistKeysToFileSystem(
+    new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys")));
 builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
 
-// First run: create the admin account and give it the inventory from before there were users
-var admin = await app.Services.GetRequiredService<UserStore>().EnsureAdminAsync();
+// First run: create the accounts and give the admin the inventory from before there were users
+var seedUsers = app.Configuration.GetSection("SeedUsers").Get<List<SeedUser>>();
+var admin = await app.Services.GetRequiredService<UserStore>().EnsureAdminAsync(seedUsers);
 if (admin != null)
 {
     app.Services.GetRequiredService<InventoryProvider>().ImportSharedInventory(admin.Username);
@@ -80,6 +90,16 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
+
+// Card images are fetched the first time a page shows them, then served from disk
+app.MapGet("/images/cards/{id}.avif", async (string id, CardManagerService cards, CardImageService images) =>
+{
+    var all = cards.AllCards.Count > 0 ? cards.AllCards : await cards.LoadLocalAsync();
+    var card = all.FirstOrDefault(c => c.Id == id);
+    var path = card == null ? null : await images.EnsureDownloadedAsync(card);
+
+    return path == null ? Results.NotFound() : TypedResults.PhysicalFile(path, "image/avif");
+}).RequireAuthorization();
 
 app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {

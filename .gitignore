@@ -18,6 +18,9 @@ Thumbs.db
 ## Downloaded/cached card images (regenerated at runtime from Lorcast)
 **/wwwroot/images/cards/
 
+## Downloaded card data and images (not ours to publish in a public repo)
+snapshot/
+
 ## Regenerable API caches and backups
 **/wwwroot/data/lorcastapi.json
 **/wwwroot/data/metadata.json
