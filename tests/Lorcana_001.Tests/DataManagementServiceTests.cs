@@ -11,6 +11,8 @@ namespace Lorcana_001.Tests
 {
     public class DataManagementServiceTests : IDisposable
     {
+        private const int SetCount = 11; // how many sets the fake API offers
+
         private readonly string _root;
         private readonly string _cardPath;
         private readonly string _metaPath;
@@ -47,12 +49,12 @@ namespace Lorcana_001.Tests
             Assert.Contains("old-3", ids);      // kept from the cache
             Assert.DoesNotContain("old-1", ids); // replaced by fresh data
             Assert.Contains("new-1", ids);
-            Assert.Equal(DataManagementService.SetCount, ids.Count);
+            Assert.Equal(SetCount, ids.Count);
 
             var meta = ReadMeta();
             Assert.Null(meta.LastFullSync);      // partial sync doesn't count as full
             Assert.NotNull(meta.LastAttempt);
-            Assert.Equal(new List<int> { 3 }, meta.FailedSets);
+            Assert.Equal(new List<string> { "3" }, meta.FailedSetCodes);
             Assert.Equal(3, handler.CallsFor(3)); // retried before giving up
         }
 
@@ -70,7 +72,7 @@ namespace Lorcana_001.Tests
             Assert.Equal(before, File.ReadAllText(_cardPath));
             var meta = ReadMeta();
             Assert.Null(meta.LastFullSync);
-            Assert.Equal(DataManagementService.SetCount, meta.FailedSets.Count);
+            Assert.Equal(SetCount, meta.FailedSetCodes.Count);
         }
 
         [Fact]
@@ -90,7 +92,7 @@ namespace Lorcana_001.Tests
             Assert.Contains("new-1", ReadCache().Select(c => c.Id));
             var meta = ReadMeta();
             Assert.NotNull(meta.LastFullSync);
-            Assert.Empty(meta.FailedSets);
+            Assert.Empty(meta.FailedSetCodes);
         }
 
         [Fact]
@@ -104,7 +106,7 @@ namespace Lorcana_001.Tests
             await service.ForceSyncAsync();
 
             Assert.Equal(1, handler.CallsFor(2));
-            Assert.Equal(new List<int> { 2 }, ReadMeta().FailedSets);
+            Assert.Equal(new List<string> { "2" }, ReadMeta().FailedSetCodes);
         }
 
         [Fact]
@@ -144,6 +146,30 @@ namespace Lorcana_001.Tests
             Assert.False(DataManagementService.ShouldRefresh(new MetaData { LastFullSync = DateTime.UtcNow.AddHours(-1) }));
         }
 
+        [Fact]
+        public async Task EverySetTheApiListsIsFetched()
+        {
+            var handler = new FakeHandler((setNumber, _) => Task.FromResult(Json(Card($"new-{setNumber}", setNumber.ToString())))) { Sets = 27 };
+            var service = CreateService(handler);
+
+            await service.ForceSyncAsync();
+
+            Assert.Equal(27, ReadCache().Count);
+        }
+
+        [Fact]
+        public async Task WithoutASetListTheCacheIsLeftUntouched()
+        {
+            WriteCache(Card("old-1", "1"));
+            var before = File.ReadAllText(_cardPath);
+            var handler = new FakeHandler((_, _) => Task.FromResult(Json(Card("new", "1")))) { Sets = 0 };
+
+            await CreateService(handler).ForceSyncAsync();
+
+            Assert.Equal(before, File.ReadAllText(_cardPath));
+            Assert.Null(ReadMeta().LastFullSync);
+        }
+
         // --- helpers ---
 
         private DataManagementService CreateService(FakeHandler handler, TimeSpan? timeout = null)
@@ -173,6 +199,9 @@ namespace Lorcana_001.Tests
 
             public FakeHandler(Func<int, CancellationToken, Task<HttpResponseMessage>> respond) => _respond = respond;
 
+            // Sets are numbered from 1, and each one's id is its number
+            public int Sets { get; init; } = SetCount;
+
             public int CallsFor(int setNumber)
             {
                 lock (_calls) return _calls.GetValueOrDefault(setNumber);
@@ -180,7 +209,16 @@ namespace Lorcana_001.Tests
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
             {
-                // URLs look like /v0/sets/{n}/cards
+                // URLs look like /v0/sets or /v0/sets/{n}/cards
+                if (request.RequestUri!.AbsolutePath == "/v0/sets")
+                {
+                    var results = Enumerable.Range(1, Sets).Select(n => new SetInfo { Id = $"{n}", Code = $"{n}" }).ToList();
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new SetList { Results = results }))
+                    });
+                }
+
                 var setNumber = int.Parse(request.RequestUri!.Segments[3].TrimEnd('/'));
                 lock (_calls) _calls[setNumber] = _calls.GetValueOrDefault(setNumber) + 1;
                 return _respond(setNumber, ct);

@@ -76,6 +76,11 @@ namespace Lorcana_001.Models
         public string? Core { get; set; }
     }
 
+    public class SetList
+    {
+        public List<SetInfo> Results { get; set; } = new();
+    }
+
     public class SetInfo
     {
         public string? Id { get; set; }
