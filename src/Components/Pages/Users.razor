@@ -1,0 +1,123 @@
+@page "/users"
+@attribute [Authorize(Roles = Roles.Admin)]
+@rendermode InteractiveServer
+
+@inject UserStore UserStore
+@inject ILogger<Users> Logger
+
+<PageTitle>Users</PageTitle>
+
+<h1>Users</h1>
+
+@if (error != null)
+{
+    <p class="text-danger" role="alert">@error</p>
+}
+
+<form class="todo-add" @onsubmit="AddAsync">
+    <input class="form-control" placeholder="New username" maxlength="32"
+           @bind="newUsername" @bind:event="oninput" />
+    <select class="form-select" @bind="newRole">
+        <option value="@Roles.Player">@Roles.Player</option>
+        <option value="@Roles.Admin">@Roles.Admin</option>
+    </select>
+    <button type="submit" class="btn btn-primary">Add user</button>
+</form>
+
+<p>A new or reset account has no password. Whoever signs in with that username first chooses it.</p>
+
+@if (users == null)
+{
+    <p>Loading...</p>
+}
+else
+{
+    <table class="table table-dark">
+        <thead>
+            <tr>
+                <th>Username</th>
+                <th>Role</th>
+                <th>Password</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var user in users)
+            {
+                <tr @key="user.Username">
+                    <td>@user.Username</td>
+                    <td>@user.Role</td>
+                    <td>@(user.NeedsPassword ? "Not set" : "Set")</td>
+                    <td>
+                        @if (!IsMe(user))
+                        {
+                            <button class="btn btn-sm btn-outline-light" @onclick="() => ToggleRoleAsync(user)">
+                                Make @OtherRole(user)
+                            </button>
+                            <button class="btn btn-sm btn-outline-light" @onclick="() => ResetAsync(user)">
+                                Reset password
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveAsync(user)">
+                                Remove
+                            </button>
+                        }
+                        else
+                        {
+                            <span>This is you</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<UserAccount>? users;
+    private string newUsername = "";
+    private string newRole = Roles.Player;
+    private string? error;
+    private string myName = "";
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        myName = (await AuthState).User.Identity!.Name!;
+        users = await UserStore.GetAllAsync();
+    }
+
+    private bool IsMe(UserAccount user) => user.Username.Equals(myName, StringComparison.OrdinalIgnoreCase);
+
+    private static string OtherRole(UserAccount user) => user.Role == Roles.Admin ? Roles.Player : Roles.Admin;
+
+    private async Task AddAsync()
+    {
+        if (await ChangeAsync(() => UserStore.AddAsync(newUsername.Trim(), newRole))) newUsername = "";
+    }
+
+    private Task ToggleRoleAsync(UserAccount user) => ChangeAsync(() => UserStore.SetRoleAsync(user.Username, OtherRole(user)));
+
+    private Task ResetAsync(UserAccount user) => ChangeAsync(() => UserStore.ResetPasswordAsync(user.Username));
+
+    private Task RemoveAsync(UserAccount user) => ChangeAsync(() => UserStore.RemoveAsync(user.Username));
+
+    private async Task<bool> ChangeAsync(Func<Task<string?>> change)
+    {
+        error = null;
+        try
+        {
+            // The page may have been open since before this admin was changed
+            var me = await UserStore.FindAsync(myName);
+            error = me?.Role == Roles.Admin ? await change() : "You are no longer an admin.";
+            users = await UserStore.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Could not change the user accounts");
+            error = "Couldn't save the change.";
+        }
+        return error == null;
+    }
+}

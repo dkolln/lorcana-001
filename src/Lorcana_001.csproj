@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Local accounts and inventories must not be copied into a publish -->
+    <Content Remove="App_Data\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Lorcana_001.Tests" />
   </ItemGroup>
 

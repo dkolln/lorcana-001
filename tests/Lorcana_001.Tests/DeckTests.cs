@@ -20,7 +20,5 @@ namespace Lorcana_001.Tests
 
             Assert.Equal(6, deck.Size);
         }
-
-        // TODO: tests for GameService and InventoryService
     }
 }

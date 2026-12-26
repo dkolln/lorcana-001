@@ -8,21 +8,46 @@
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
     <nav class="flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="migration">
-                <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Data Migration
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="/inventory"> 
-                <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Inventory
-            </NavLink>
-        </div>
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="play">
-                <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Play
-            </NavLink>
-        </div>
+        <AuthorizeView>
+            <Authorized Context="auth">
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="/inventory">
+                        <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Inventory
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="play">
+                        <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Play
+                    </NavLink>
+                </div>
+                @if (auth.User.IsInRole(Roles.Admin))
+                {
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="todo">
+                            <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> To Do
+                        </NavLink>
+                    </div>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="users">
+                            <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Users
+                        </NavLink>
+                    </div>
+                }
+                <form class="nav-item px-3" method="post" action="logout">
+                    <AntiforgeryToken />
+                    <button type="submit" class="nav-link">
+                        <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Sign out @auth.User.Identity?.Name
+                    </button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="login">
+                        <span class="bi bi-arrow-repeat-nav-menu" aria-hidden="true"></span> Sign in
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
     </nav>
 </div>
 

@@ -24,5 +24,8 @@ Thumbs.db
 **/wwwroot/data/migration_merged.json
 **/wwwroot/data/*.bak
 
-## User inventory data (local app state, not source)
+## Accounts, inventories and tasks: local data, never commit (this repo is public)
+**/App_Data/
+
+# User inventory data (local app state, not source)
 **/wwwroot/data/inventory.json
